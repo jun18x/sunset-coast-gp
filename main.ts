@@ -1,18 +1,21 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// SUNSET COAST GP — entrypoint (Node 22, standard library only).
+//
+// The game lives in this directory's game/ folder: a pseudo-3D coastal sunset
+// racer written in vanilla JavaScript on Canvas 2D (game/index.html plus its
+// ES modules; no library, no network request, runs fully offline). Eight
+// racers, three laps, item pickups, a mid-course fork, live standings and a
+// course minimap.
+//
+// This program hands the entry in: it copies game/ and screenshots/ from
+// beside this file to the output directory and writes dossier.json there with
+// the vendored make.fun library, then prints a short manifest of what was
+// handed in so a local run shows the entry's shape at a glance.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,17 +41,60 @@ const caps: DossierCaps = {
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 };
+let handedIn = false;
 try {
   writeFileSync(
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
+  handedIn = true;
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+if (handedIn) printEntrySummary(out);
+
+/**
+ * A short manifest of the entry as handed in, printed on a successful run:
+ * the game's title as its own page declares it, how many files the game tree
+ * holds and their total size, and each screenshot with its size. It reads the
+ * output directory only, and writes nothing.
+ */
+function printEntrySummary(outDir: string): void {
+  const gameDir = join(outDir, 'game');
+  let title = '(untitled)';
+  try {
+    const html = readFileSync(join(gameDir, 'index.html'), 'utf8');
+    const match = html.match(/<title>([^<]+)<\/title>/i);
+    if (match) title = match[1]!.trim();
+  } catch {
+    // The dossier checks have already refused a missing page; keep the fallback.
+  }
+  let files = 0;
+  let bytes = 0;
+  const stack = [gameDir];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) stack.push(path);
+      else if (entry.isFile()) {
+        files++;
+        bytes += lstatSync(path).size;
+      }
+    }
+  }
+  const shots = readdirSync(join(outDir, 'screenshots'))
+    .filter((name) => !name.startsWith('.'))
+    .sort()
+    .map((name) => `${name} (${lstatSync(join(outDir, 'screenshots', name)).size.toLocaleString('en-US')} B)`);
+  console.log(`SUNSET COAST GP entry handed in: "${title}"`);
+  console.log(`  game/: ${files} files, ${bytes.toLocaleString('en-US')} bytes`);
+  console.log(`  screenshots/: ${shots.length > 0 ? shots.join(', ') : '(none)'}`);
+  console.log('  dossier.json written');
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
